@@ -39,3 +39,9 @@ desktop.ini
 # Docker / Temporary
 *.tmp
 .docker/
+
+# Cloudflare
+.cloudflare/
+.wrangler/
+.dev.vars
+.dev.vars.*

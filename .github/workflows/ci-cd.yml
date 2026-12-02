@@ -8,34 +8,45 @@ on:
   pull_request:
     branches:
       - development
+      - main
 
 jobs:
   # =========================================================================
   # FASE DE CALIDAD Y VALIDACIÓN (Ramas development y main)
-  # Valida dependencias, compilación estática del frontend y build del contenedor
+  # Valida dependencias, build estático de Vite, cabeceras COOP/COEP,
+  # dry-run de Cloudflare Workers y compilación del contenedor Docker
   # =========================================================================
   validate:
     name: Validar Calidad y Compilación
     runs-on: ubuntu-latest
+    env:
+      CF_SEND_TELEMETRY: "false"
 
     steps:
       - name: Checkout del Código
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js 20
+      - name: Configurar Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
+          cache-dependency-path: 'package-lock.json'
 
-      - name: Instalar Dependencias del Frontend (npm ci)
-        working-directory: ./frontend
+      - name: Instalar Dependencias del Monorepositorio (npm ci)
         run: npm ci
 
       - name: Verificar Build Estático del Frontend (Vite)
-        working-directory: ./frontend
         run: npm run build
+
+      - name: Verificar Cabeceras de Seguridad COOP/COEP en Producción
+        run: |
+          test -f frontend/dist/_headers
+          grep -q "Cross-Origin-Opener-Policy: same-origin" frontend/dist/_headers
+          grep -q "Cross-Origin-Embedder-Policy: require-corp" frontend/dist/_headers
+
+      - name: Validar Configuración de Cloudflare Workers (Dry Run)
+        run: npx cf deploy ./frontend/dist --dry-run
 
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -49,45 +60,36 @@ jobs:
           tags: soundwave-frontend:ci-test
 
   # =========================================================================
-  # FASE DE DESPLIEGUE CONTINUO (Únicamente rama main en push/merge)
-  # Conexión SSH a VM en Google Cloud mediante appleboy/ssh-action
+  # FASE DE DESPLIEGUE CONTINUO (Únicamente push/merge a rama main)
+  # Despliega la app estática en Cloudflare Workers + Static Assets usando cf CLI
   # =========================================================================
   deploy:
-    name: Despliegue en Google Cloud VM
+    name: Despliegue en Cloudflare Workers
     needs: validate
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    env:
+      CF_SEND_TELEMETRY: "false"
 
     steps:
       - name: Checkout del Código
         uses: actions/checkout@v4
 
-      # Conexión vía SSH hacia la Máquina Virtual en Google Cloud usando GitHub Secrets
-      - name: Conexión y Despliegue en GCP vía SSH
-        uses: appleboy/ssh-action@v1.2.0
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
         with:
-          host: ${{ secrets.GCP_VM_IP }}
-          username: ${{ secrets.GCP_VM_USER }}
-          key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
-          port: 22
-          script: |
-            echo "=========================================================="
-            echo "🚀 Iniciando despliegue de Soundwave Generator en GCP VM..."
-            echo "=========================================================="
-            
-            # Placeholders de comandos para la máquina virtual de GCP:
-            # 1. Navegar al directorio del proyecto en la VM
-            # cd /opt/soundwave-generator || exit 1
-            
-            # 2. Descargar últimos cambios aprobados de la rama main
-            # git checkout main
-            # git pull origin main
-            
-            # 3. Reconstruir y levantar contenedores en segundo plano
-            # docker compose down
-            # docker compose up -d --build
-            
-            # 4. Verificación de salud del contenedor
-            # docker ps | grep soundwave-frontend
-            
-            echo "✅ Pipeline de despliegue ejecutado con éxito."
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: 'package-lock.json'
+
+      - name: Instalar Dependencias del Monorepositorio (npm ci)
+        run: npm ci
+
+      - name: Compilar Build Estático del Frontend (Vite)
+        run: npm run build
+
+      - name: Desplegar en Cloudflare Workers + Static Assets
+        run: npx cf deploy ./frontend/dist --message "GitHub Actions deploy (${{ github.sha }})"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

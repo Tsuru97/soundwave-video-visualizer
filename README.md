@@ -14,13 +14,19 @@ Soundwave Video Visualizer/
 ├── frontend/                     # Aplicación cliente Vite (Soundwave Generator)
 │   ├── Dockerfile                # Imagen Docker basada en node:20-alpine
 │   ├── .dockerignore             # Exclusión de node_modules y archivos temporales
+│   ├── public/
+│   │   └── _headers              # Cabeceras COOP/COEP para Cloudflare Workers Static Assets
 │   ├── index.html                # Interfaz con monitor de Cross-Origin Isolation
-│   ├── package.json              # Dependencias del cliente (Vite, Sass)
+│   ├── package.json              # Dependencias del cliente (Vite, Sass, mp4-muxer, webm-muxer)
 │   ├── vite.config.js            # Puerto 3000, host 0.0.0.0, COOP/COEP y polling
 │   └── src/
-│       ├── main.js               # Web Audio API y verificación de SharedArrayBuffer
+│       ├── main.js               # Orquestador del estudio multi-pista y multi-capa
+│       ├── audioProcessor.js     # Web Audio API, firma de onda y concatenación Intro/Outro
+│       ├── videoRenderer.js      # Renderizador visual multi-capa en Canvas
+│       ├── exportEngine.js       # WebCodecs con contrapresión + MediaRecorder
 │       └── style.css             # Tema oscuro moderno para visualización de audio
 ├── template/                     # Plantilla de estilos y assets existente (Velzon)
+├── cloudflare.config.ts          # Configuración serverless de Cloudflare Workers + Static Assets
 ├── docker-compose.yml            # Orquestación de desarrollo local con Hot Reload
 ├── package.json                  # Paquete raíz con npm workspaces
 ├── .gitignore                    # Reglas de exclusión para Git
@@ -92,22 +98,22 @@ npm run docker:down
 El archivo [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) implementa las siguientes reglas de negocio:
 
 ### 1. Rama `development` (Push / Pull Request)
-- **Objetivo**: Validación estricta de calidad y estabilidad.
+- **Objetivo**: Validación estricta de calidad y estabilidad mientras trabajas en desarrollo local.
 - **Acciones**:
-  1. `npm ci` para instalación limpia de dependencias.
-  2. `npm run build` para validar compilación estática de Vite.
-  3. `docker build` para validar que la imagen de Docker compila exitosamente en los runners de GitHub.
-- **Despliegue**: **Ninguno**. La rama de desarrollo no realiza despliegues.
+  1. `npm ci` para instalación limpia de dependencias del monorepositorio.
+  2. `npm run build` para validar la compilación estática de Vite y verificar `frontend/dist/_headers`.
+  3. `npx cf deploy ./frontend/dist --dry-run` para validar `cloudflare.config.ts` sin credenciales.
+  4. `docker build` para validar que la imagen de Docker (`node:20-alpine`) compila exitosamente.
+- **Despliegue**: **Ninguno**. La rama de desarrollo no publica cambios en producción.
 
 ### 2. Rama `main` (Push / Merge)
-- **Objetivo**: Validación y despliegue continuo.
+- **Objetivo**: Validación y despliegue continuo serverless en tiempo real.
 - **Acciones**:
-  - Ejecuta las mismas validaciones de calidad (`npm ci`, `npm run build`, `docker build`).
-  - Al superar los tests, ejecuta el paso de despliegue mediante `appleboy/ssh-action` para conectarse vía SSH a una VM en Google Cloud.
+  - Ejecuta las mismas validaciones de calidad del job `validate`.
+  - Al aprobarse, despliega automáticamente `./frontend/dist` en **Cloudflare Workers + Static Assets** mediante `npx cf deploy ./frontend/dist`.
 
 #### Secretos Requeridos en GitHub (Settings > Secrets and variables > Actions):
 | Secreto | Descripción |
 |---|---|
-| `GCP_VM_IP` | Dirección IP pública o estática de la VM en Google Cloud |
-| `GCP_VM_USER` | Usuario SSH configurado en la instancia de GCP |
-| `GCP_SSH_PRIVATE_KEY` | Clave privada SSH (formato PEM / OpenSSH) |
+| `CLOUDFLARE_API_TOKEN` | API Token de Cloudflare con permisos **Account ➔ Workers Scripts: Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | ID de tu cuenta de Cloudflare |

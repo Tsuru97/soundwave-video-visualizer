@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Client-Side Soundwave Video Generator Monorepo",
   "private": true,
+  "type": "module",
   "workspaces": [
     "frontend"
   ],
@@ -10,6 +11,8 @@
     "dev": "npm run dev --workspace=frontend",
     "build": "npm run build --workspace=frontend",
     "preview": "npm run preview --workspace=frontend",
+    "deploy": "npm run build && cf deploy ./frontend/dist",
+    "deploy:dry-run": "npm run build && cf deploy ./frontend/dist --dry-run",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down"
   },
@@ -22,5 +25,8 @@
     "ffmpeg-wasm"
   ],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "devDependencies": {
+    "cf": "^1.0.0-rc.7"
+  }
 }
